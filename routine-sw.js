@@ -1,6 +1,6 @@
 // Bump this version number any time you edit routine.html / routine-manifest.json
 // so the service worker knows to refresh the cache.
-const CACHE_NAME = "routine-12c-v3";
+const CACHE_NAME = "routine-12c-v4";
 
 // Files that should always be re-checked against the network first
 // (the content that actually changes when you update the routine).

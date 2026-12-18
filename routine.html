@@ -1941,5 +1941,78 @@
     floatingInstallBtn.classList.remove("show");
   });
 </script>
+
+<!-- One-time "new exam routine" popup. Shown once per device, then never again. -->
+<style>
+  .xr-backdrop{
+    position:fixed; inset:0; z-index:9999;
+    display:none; align-items:center; justify-content:center;
+    padding:20px;
+    background:rgba(35,32,26,0.55);
+  }
+  .xr-backdrop.show{ display:flex; }
+  .xr-dialog{
+    width:100%; max-width:360px;
+    background:var(--card, #fff);
+    color:var(--ink, #23201A);
+    border:1px solid var(--rule, #D9CFB8);
+    border-radius:18px;
+    padding:22px 20px 18px;
+    box-shadow:0 24px 60px -16px rgba(0,0,0,0.45);
+    font-family:inherit;
+  }
+  .xr-dialog h2{ margin:0 0 8px; font-size:20px; line-height:1.2; }
+  .xr-dialog p{ margin:0 0 6px; font-size:14.5px; line-height:1.5; color:var(--ink-soft, #5B5547); }
+  .xr-dialog p b{ color:var(--ink, #23201A); }
+  .xr-actions{ display:flex; gap:10px; margin-top:18px; }
+  .xr-actions a, .xr-actions button{
+    flex:1; text-align:center; text-decoration:none; cursor:pointer;
+    font:inherit; font-weight:600; font-size:14.5px;
+    padding:11px 12px; border-radius:12px;
+  }
+  .xr-primary{ background:var(--green, #2F6F4E); color:#fff; border:1px solid var(--green, #2F6F4E); }
+  .xr-secondary{ background:transparent; color:var(--ink, #23201A); border:1px solid var(--rule, #D9CFB8); }
+  .xr-actions a:focus-visible, .xr-actions button:focus-visible{ outline:3px solid var(--amber, #B9701F); outline-offset:2px; }
+</style>
+
+<div class="xr-backdrop" id="xrBackdrop" role="dialog" aria-modal="true" aria-labelledby="xrTitle">
+  <div class="xr-dialog">
+    <h2 id="xrTitle">New exam routine added</h2>
+    <p>The Class 12 Science exam routine is now available.</p>
+    <p>Exams begin on <b>2083 Poush 21</b> (Tue, 5 Jan 2027), from <b>6:30 to 9:30 AM</b>.</p>
+    <div class="xr-actions">
+      <a class="xr-primary" id="xrView" href="https://college.unish.info.np/exam-routine.html">View routine</a>
+      <button class="xr-secondary" id="xrClose" type="button">Close</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var KEY = "examRoutineAlertSeen_2083_poush";
+  var backdrop = document.getElementById("xrBackdrop");
+  var closeBtn = document.getElementById("xrClose");
+  var viewLink = document.getElementById("xrView");
+  var seen;
+  try { seen = localStorage.getItem(KEY) === "1"; } catch (e) { return; } // no storage: never nag
+  if (seen) return;
+
+  // Mark as seen right away so it can never appear a second time.
+  try { localStorage.setItem(KEY, "1"); } catch (e) { return; }
+
+  function close() {
+    backdrop.classList.remove("show");
+    document.removeEventListener("keydown", onKey);
+  }
+  function onKey(e) { if (e.key === "Escape") close(); }
+
+  backdrop.classList.add("show");
+  closeBtn.focus();
+  closeBtn.addEventListener("click", close);
+  viewLink.addEventListener("click", close);
+  backdrop.addEventListener("click", function (e) { if (e.target === backdrop) close(); });
+  document.addEventListener("keydown", onKey);
+})();
+</script>
 </body>
 </html>
