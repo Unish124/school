@@ -1989,7 +1989,7 @@
 
 <script>
 (function () {
-  var KEY = "examRoutineAlertSeen_2083_poush";
+  var KEY = "examRoutineAlertSeen_v2";
   var backdrop = document.getElementById("xrBackdrop");
   var closeBtn = document.getElementById("xrClose");
   var viewLink = document.getElementById("xrView");
@@ -1997,10 +1997,10 @@
   try { seen = localStorage.getItem(KEY) === "1"; } catch (e) { return; } // no storage: never nag
   if (seen) return;
 
-  // Mark as seen right away so it can never appear a second time.
-  try { localStorage.setItem(KEY, "1"); } catch (e) { return; }
-
+  // Only mark as seen when the person actually dismisses it. The page can
+  // auto-reload after a service-worker update, and it must survive that.
   function close() {
+    try { localStorage.setItem(KEY, "1"); } catch (e) {}
     backdrop.classList.remove("show");
     document.removeEventListener("keydown", onKey);
   }
@@ -2009,7 +2009,9 @@
   backdrop.classList.add("show");
   closeBtn.focus();
   closeBtn.addEventListener("click", close);
-  viewLink.addEventListener("click", close);
+  viewLink.addEventListener("click", function () {
+    try { localStorage.setItem(KEY, "1"); } catch (e) {}
+  });
   backdrop.addEventListener("click", function (e) { if (e.target === backdrop) close(); });
   document.addEventListener("keydown", onKey);
 })();
