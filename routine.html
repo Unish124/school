@@ -1942,6 +1942,350 @@
   });
 </script>
 
+<!-- Floating music player ("island"). Self-contained: all rules are scoped to #island. -->
+<style>
+  #island{--ease:cubic-bezier(.3,1.25,.4,1);position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));
+    width:216px;height:50px;transform:translateX(-50%);border-radius:25px;background:#000;color:#fff;overflow:hidden;
+    cursor:pointer;z-index:55;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;
+    font-family:-apple-system,"SF Pro Display",system-ui,sans-serif;
+    box-shadow:inset 0 0 0 .5px rgba(255,255,255,.14),0 14px 34px rgba(0,0,0,.45);
+    transition:width .65s var(--ease),height .65s var(--ease),border-radius .65s var(--ease),box-shadow .8s,transform .3s;
+    animation:isRise 1s var(--ease) backwards}
+  @supports (transition-timing-function:linear(0,1)){
+    #island{--ease:linear(0,.18 6%,.55 13%,.86 20%,1.04 29%,1.07 35%,1.02 46%,.994 58%,1 75%,1)}}
+  @keyframes isRise{from{transform:translateX(-50%) translateY(90px) scale(.5);opacity:0}}
+  #island:active{transform:translateX(-50%) scale(.965)}
+  #island:focus-visible{outline:3px solid #4ade80;outline-offset:3px}
+  #island.open{width:min(92vw,372px);height:190px;border-radius:40px;cursor:default}
+  #island.open.editing{height:268px}
+  #island.playing{box-shadow:inset 0 0 0 .5px rgba(255,255,255,.14),0 10px 44px rgba(52,211,153,.45),0 14px 34px rgba(0,0,0,.4)}
+
+  #island .art{position:absolute;left:10px;top:10px;width:30px;height:30px;border-radius:9px;overflow:hidden;
+    background:linear-gradient(135deg,#34d399,#16a34a 60%,#0f766e);display:grid;place-items:center;font-size:14px;
+    transition:left .65s var(--ease),top .65s var(--ease),width .65s var(--ease),height .65s var(--ease),border-radius .65s var(--ease),transform .6s var(--ease)}
+  #island .art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scale(1.35)}
+  #island.open .art{left:20px;top:20px;width:58px;height:58px;border-radius:16px;font-size:24px}
+  #island.open:not(.playing) .art{transform:scale(.86)}
+
+  #island .label{position:absolute;left:50px;top:0;line-height:50px;font-size:13px;font-weight:600;color:#d1d1d6;
+    transition:opacity .2s,filter .2s}
+  #island.open .label{opacity:0;filter:blur(6px)}
+
+  #island .viz{position:absolute;right:16px;top:50%;height:36px;margin-top:-18px;display:flex;align-items:center;gap:2.5px;
+    transition:right .65s var(--ease),top .65s var(--ease),margin .65s var(--ease)}
+  #island.open .viz{right:24px;top:20px;margin-top:0;height:58px}
+  #island .viz i{width:3px;height:4px;border-radius:2px;background:linear-gradient(#9af0c0,#22a566);display:block}
+
+  /* expanded-only content: hidden and unfocusable while collapsed */
+  #island .h{opacity:0;filter:blur(8px);transform:scale(.92);pointer-events:none;visibility:hidden;
+    transition:opacity .2s,filter .2s,transform .3s,visibility 0s .3s}
+  #island.open .h{opacity:1;filter:none;transform:none;pointer-events:auto;visibility:visible;
+    transition:opacity .4s .16s,filter .4s .16s,transform .6s .16s var(--ease),visibility 0s}
+  #island .info{position:absolute;left:92px;right:90px;top:30px}
+  #island .info b{display:block;font-size:17px;font-weight:600;letter-spacing:-.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #island .info span{font-size:14px;color:#8e8e93}
+  #island .prog{position:absolute;left:22px;right:22px;top:100px}
+  #island .track{height:6px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden;transition:height .25s,margin .25s}
+  #island .track:active{height:12px;margin-top:-3px}
+  #island .fill{height:100%;width:0;background:#fff;border-radius:3px}
+  #island .times{display:flex;justify-content:space-between;font-size:11px;font-weight:500;color:#8e8e93;margin-top:7px;font-variant-numeric:tabular-nums}
+  #island .ctrls{position:absolute;left:0;right:0;top:126px;height:48px;display:flex;justify-content:center;align-items:center;gap:32px}
+  #island button{background:none;border:0;color:#fff;padding:0;cursor:pointer;display:grid;place-items:center;transition:transform .2s var(--ease),opacity .2s}
+  #island button:active{transform:scale(.82);opacity:.7}
+  #island button:focus-visible{outline:2px solid #4ade80;outline-offset:3px;border-radius:12px}
+  #island .skip svg{width:30px;height:30px}
+  #island .pp{width:48px;height:48px;position:relative}
+  #island .pp svg{position:absolute;width:44px;height:44px;transition:opacity .2s,transform .35s var(--ease)}
+  #island .pp .pa{opacity:0;transform:scale(.4) rotate(-45deg)}
+  #island.playing .pp .pl{opacity:0;transform:scale(.4) rotate(45deg)}
+  #island.playing .pp .pa{opacity:1;transform:none}
+
+  /* change-song / remove buttons in the corners of the controls row */
+  #island .mini{position:absolute;top:133px;width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.12)}
+  #island .mini svg{width:17px;height:17px}
+  #island #isLink{left:22px}
+  #island #isDel{right:22px}
+  #island.editing #isLink{background:#22a566}
+  #island:not(.custom) #isDel{display:none}
+
+  /* paste-a-link panel */
+  #island .editor{position:absolute;left:22px;right:22px;top:188px;opacity:0;visibility:hidden;pointer-events:none;
+    transition:opacity .2s,visibility 0s .2s}
+  #island.open.editing .editor{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .35s .2s,visibility 0s}
+  #island .row{display:flex;gap:8px}
+  #island input{flex:1;min-width:0;height:40px;border:0;border-radius:12px;padding:0 12px;background:rgba(255,255,255,.12);
+    color:#fff;font:inherit;font-size:16px;-webkit-user-select:text;user-select:text}
+  #island input::placeholder{color:#8e8e93}
+  #island input:focus-visible{outline:2px solid #4ade80;outline-offset:1px}
+  #island .save{height:40px;padding:0 16px;border-radius:12px;background:#22a566;color:#04210f;font:inherit;font-size:15px;font-weight:700}
+  #island .msg{margin-top:7px;font-size:12px;line-height:16px;color:#8e8e93}
+  #island .msg.bad{color:#fbbf24}
+
+  #island iframe{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;border:0}
+
+  /* keep page content and the existing toast clear of the player */
+  .isl-spacer{height:calc(84px + env(safe-area-inset-bottom,0px))}
+  .refresh-toast{bottom:calc(82px + env(safe-area-inset-bottom,0px))}
+
+  @media (prefers-reduced-motion:reduce){
+    #island, #island *{transition-duration:.01s !important;transition-delay:0s !important;animation:none !important}
+  }
+  @media print{ #island, .isl-spacer{display:none !important} }
+</style>
+
+<div class="isl-spacer" aria-hidden="true"></div>
+<div id="island" role="button" tabindex="0" aria-label="Open music player" aria-expanded="false">
+  <div class="art" id="isArt">♪</div>
+  <div class="label">Tap to open</div>
+  <div class="viz" id="isViz" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div class="info h"><b id="isTitle">My Routine Song</b><span id="isSub">Now playing</span></div>
+  <div class="prog h">
+    <div class="track" id="isTrack"><div class="fill" id="isFill"></div></div>
+    <div class="times"><span id="isCur">0:00</span><span id="isDur">0:00</span></div>
+  </div>
+  <div class="ctrls h">
+    <button class="skip" id="isBack" type="button" aria-label="Back 10 seconds"><svg viewBox="0 0 24 24" fill="#fff"><path d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/><text x="12" y="16" font-size="7" font-weight="700" text-anchor="middle">10</text></svg></button>
+    <button class="pp" id="isPP" type="button" aria-label="Play">
+      <svg class="pl" viewBox="0 0 24 24" fill="#fff"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.5-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg>
+      <svg class="pa" viewBox="0 0 24 24" fill="#fff"><rect x="6" y="5" width="4.2" height="14" rx="1.4"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.4"/></svg>
+    </button>
+    <button class="skip" id="isFwd" type="button" aria-label="Forward 10 seconds"><svg viewBox="0 0 24 24" fill="#fff"><path transform="translate(24 0) scale(-1 1)" d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/><text x="12" y="16" font-size="7" font-weight="700" text-anchor="middle">10</text></svg></button>
+  </div>
+  <button class="mini h" id="isLink" type="button" aria-label="Change song" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></button>
+  <button class="mini h" id="isDel" type="button" aria-label="Remove saved song"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>
+  <div class="editor" id="isEditor">
+    <div class="row">
+      <input id="isInput" type="url" inputmode="url" placeholder="Paste YouTube link" aria-label="YouTube link" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="save" id="isSave" type="button">Save</button>
+    </div>
+    <div class="msg" id="isMsg" role="status"></div>
+  </div>
+  <iframe id="isFrame" allow="autoplay; encrypted-media" title="Music player" tabindex="-1" aria-hidden="true"></iframe>
+</div>
+
+<script>
+(() => {
+  const DEFAULT_ID = "qHYuPp2gGLQ";      // the built-in song
+  const DEFAULT_TITLE = "My Routine Song";
+  const SUB = "Now playing";
+  const STORE = "routineIslandSong_v1";
+  const HINT = "Paste a YouTube video link. It is saved on this device.";
+
+  const $ = id => document.getElementById(id);
+  const island = $("island"), frame = $("isFrame"), titleEl = $("isTitle"), subEl = $("isSub");
+  const msgEl = $("isMsg"), input = $("isInput"), art = $("isArt");
+  const bars = [...$("isViz").children];
+  let playing = false, dur = 0, cur = 0;
+  let loaded = false, ready = false, wantPlay = false, pendingPlay = false, editing = false;
+
+  // ---- saved song (stored on this device) ----
+  const ID_RE = /^[\w-]{11}$/;
+  let videoId = DEFAULT_ID, custom = false, savedTitle = "";
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE) || "null");
+    if (s && ID_RE.test(s.id)) { videoId = s.id; custom = true; savedTitle = s.title || ""; }
+  } catch (e) {}
+  const persist = () => { try { localStorage.setItem(STORE, JSON.stringify({ id: videoId, title: savedTitle })); } catch (e) {} };
+  const unpersist = () => { try { localStorage.removeItem(STORE); } catch (e) {} };
+
+  // Accepts youtu.be, youtube.com/watch, /shorts, /embed, /live, music.youtube.com, or a bare 11-character id.
+  function parseYouTube(raw) {
+    const t = (raw || "").trim();
+    if (ID_RE.test(t)) return t;
+    let u;
+    try { u = new URL(/^https?:\/\//i.test(t) ? t : "https://" + t); } catch (e) { return null; }
+    const host = u.hostname.replace(/^(www|m|music)\./, "");
+    let id = null;
+    if (host === "youtu.be") id = u.pathname.split("/")[1];
+    else if (host === "youtube.com" || host === "youtube-nocookie.com") {
+      if (u.pathname === "/watch") id = u.searchParams.get("v");
+      else { const m = u.pathname.match(/^\/(?:shorts|embed|live|v)\/([\w-]{11})/); if (m) id = m[1]; }
+    }
+    return id && ID_RE.test(id) ? id : null;
+  }
+
+  // ---- cover art ----
+  const img = new Image();
+  img.alt = "";
+  img.onload = () => { art.textContent = ""; art.appendChild(img); };
+  img.onerror = () => { if (img.parentNode) { img.remove(); art.textContent = "♪"; } };
+  const setArt = () => { img.src = "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg"; };
+
+  // ---- player ----
+  const embedUrl = () => "https://www.youtube.com/embed/" + videoId + "?enablejsapi=1&loop=1&playlist=" + videoId +
+    "&playsinline=1&origin=" + encodeURIComponent(location.origin);
+  // The YouTube player loads only when the island is first opened (or the song changes after that).
+  function loadFrame(force) {
+    if (loaded && !force) return;
+    loaded = true; ready = false;
+    frame.src = embedUrl();
+  }
+
+  const post = obj => { try { frame.contentWindow.postMessage(JSON.stringify(obj), "*"); } catch (e) {} };
+  const send = (func, args) => post({ event: "command", func, args: args || "" });
+  frame.addEventListener("load", () => {
+    post({ event: "listening", id: 1 });
+    setTimeout(() => { if (!ready) markReady(); }, 2500);   // safety net
+  });
+
+  const fmt = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+  function setPlaying(p) {
+    playing = p;
+    if (p) subEl.textContent = SUB;
+    island.classList.toggle("playing", p);
+    $("isPP").setAttribute("aria-label", p ? "Pause" : "Play");
+  }
+  function markReady() {
+    if (ready) return;
+    ready = true;
+    if (wantPlay) {
+      pendingPlay = true;
+      send("playVideo");
+      setTimeout(() => { pendingPlay = false; }, 3000);
+    }
+  }
+
+  window.addEventListener("message", e => {
+    if (e.source !== frame.contentWindow) return;
+    let d; try { d = JSON.parse(e.data); } catch { return; }
+    if (d.event === "onReady") markReady();
+    if (d.event === "onError") {
+      wantPlay = false; pendingPlay = false; setPlaying(false);
+      subEl.textContent = "Can't play this video";
+    }
+    if (d.event === "onStateChange") {
+      if (d.info === 1) { pendingPlay = false; setPlaying(true); }
+      else if (!pendingPlay) setPlaying(false);
+    }
+    const i = d.info;
+    if (d.event === "infoDelivery" && i && typeof i === "object") {
+      markReady();
+      if ("playerState" in i) {
+        if (i.playerState === 1) { pendingPlay = false; setPlaying(true); }
+        else if (!pendingPlay) setPlaying(false);
+      }
+      if (i.duration) dur = i.duration;
+      if ("currentTime" in i) cur = i.currentTime;
+      if (i.videoData && i.videoData.title) {
+        titleEl.textContent = i.videoData.title;
+        if (custom && savedTitle !== i.videoData.title) { savedTitle = i.videoData.title; persist(); }
+      }
+      $("isFill").style.width = dur ? (cur / dur * 100) + "%" : "0";
+      $("isCur").textContent = fmt(cur); $("isDur").textContent = fmt(dur);
+    }
+  });
+
+  $("isPP").onclick = () => {
+    loadFrame();
+    if (!ready) { wantPlay = !wantPlay; setPlaying(wantPlay); return; }
+    wantPlay = !playing;
+    send(playing ? "pauseVideo" : "playVideo");
+    setPlaying(!playing);
+  };
+  $("isBack").onclick = () => send("seekTo", [Math.max(0, cur - 10), true]);
+  $("isFwd").onclick = () => send("seekTo", [cur + 10, true]);
+  $("isTrack").onclick = e => {
+    if (!dur) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    send("seekTo", [(e.clientX - r.left) / r.width * dur, true]);
+  };
+
+  // ---- change / remove song ----
+  function applySong(id, isCustom, autoplay) {
+    videoId = id; custom = isCustom; savedTitle = "";
+    island.classList.toggle("custom", custom);
+    dur = 0; cur = 0;
+    $("isFill").style.width = "0"; $("isCur").textContent = "0:00"; $("isDur").textContent = "0:00";
+    titleEl.textContent = custom ? "Your song" : DEFAULT_TITLE;
+    subEl.textContent = SUB;
+    setArt();
+    wantPlay = autoplay; setPlaying(autoplay);
+    if (loaded) loadFrame(true); else if (autoplay) loadFrame();
+  }
+  function setMsg(text, bad) {
+    msgEl.textContent = text || HINT;
+    msgEl.classList.toggle("bad", !!bad);
+  }
+  function setEditing(on) {
+    editing = on;
+    island.classList.toggle("editing", on);
+    $("isLink").setAttribute("aria-expanded", String(on));
+    if (on) { setMsg(); setTimeout(() => { if (editing) input.focus({ preventScroll: true }); }, 380); }
+    else input.value = "";
+  }
+  function submit() {
+    const id = parseYouTube(input.value);
+    if (!id) { setMsg("That is not a YouTube video link. Try again.", true); input.focus(); return; }
+    if (id === videoId && custom) { setEditing(false); return; }
+    applySong(id, true, true);
+    persist();
+    setEditing(false);
+  }
+  $("isLink").onclick = () => setEditing(!editing);
+  $("isSave").onclick = submit;
+  input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); submit(); } });
+  input.addEventListener("input", () => setMsg());
+  $("isDel").onclick = () => {
+    unpersist();
+    applySong(DEFAULT_ID, false, false);
+    setEditing(false);
+  };
+
+  // ---- open / close (keyboard accessible) ----
+  function setOpen(o) {
+    island.classList.toggle("open", o);
+    island.setAttribute("aria-expanded", String(o));
+    if (o) {
+      loadFrame();
+      island.setAttribute("role", "group");
+      island.removeAttribute("tabindex");
+      island.setAttribute("aria-label", "Music player");
+    } else {
+      setEditing(false);
+      island.setAttribute("role", "button");
+      island.setAttribute("tabindex", "0");
+      island.setAttribute("aria-label", "Open music player");
+    }
+  }
+  island.addEventListener("click", e => {
+    if (e.target.closest("button,.track,.editor")) return;
+    setOpen(!island.classList.contains("open"));
+  });
+  island.addEventListener("keydown", e => {
+    if ((e.key === "Enter" || e.key === " ") && e.target === island && !island.classList.contains("open")) {
+      e.preventDefault(); setOpen(true); $("isPP").focus({ preventScroll: true });
+    }
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || !island.classList.contains("open")) return;
+    if (editing) { setEditing(false); $("isLink").focus({ preventScroll: true }); }
+    else { setOpen(false); island.focus({ preventScroll: true }); }
+  });
+  document.addEventListener("click", e => { if (!island.contains(e.target)) setOpen(false); });
+
+  // ---- initial state ----
+  island.classList.toggle("custom", custom);
+  titleEl.textContent = custom ? (savedTitle || "Your song") : DEFAULT_TITLE;
+  subEl.textContent = SUB;
+  setArt();
+
+  // visualizer: smooth layered waves + a beat pulse (idles cheaply when paused)
+  const lv = bars.map(() => 0);
+  (function loop() {
+    if (!playing && lv.every(v => v < 0.004)) { requestAnimationFrame(loop); return; }
+    const t = performance.now() / 1000, open = island.classList.contains("open"), max = open ? 50 : 26;
+    const beat = Math.pow((Math.sin(t * Math.PI * 4) + 1) / 2, 3) * .3;
+    bars.forEach((b, k) => {
+      const w = (Math.sin(t * 6 + k * 1.3) + .6 * Math.sin(t * 9.7 + k * 2.1) + .8 * Math.sin(t * 3.1 + k * .7)) / 2.4 * .5 + .5;
+      const target = playing ? Math.min(1, .15 + w * .65 + beat) : 0;
+      lv[k] += (target - lv[k]) * .22;
+      b.style.height = (4 + lv[k] * (max - 4)) + "px";
+    });
+    requestAnimationFrame(loop);
+  })();
+})();
+</script>
+
 <!-- One-time "new exam routine" popup. Shown once per device, then never again. -->
 <style>
   .xr-backdrop{
