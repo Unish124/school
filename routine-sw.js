@@ -1,12 +1,13 @@
-// Bump this version number any time you edit routine.html / routine-manifest.json
+// Bump this version number any time you edit routine.html / routine-audio.js / routine-manifest.json
 // so the service worker knows to refresh the cache.
-const CACHE_NAME = "routine-12c-v6";
+const CACHE_NAME = "routine-12c-v7";
 
 // Files that should always be re-checked against the network first
 // (the content that actually changes when you update the routine).
 const NETWORK_FIRST_ASSETS = [
   "/routine.html",
   "/routine-manifest.json",
+  "/routine-audio.js",
 ];
 
 // Files that rarely/never change — safe to serve straight from cache.
