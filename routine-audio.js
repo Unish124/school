@@ -5,6 +5,7 @@
  *   - plays YouTube links and music files uploaded from the person's device
  *   - keeps the playlist on the device (localStorage) and the uploaded files in IndexedDB
  *   - adds a "Background play" switch to the page's menu (off by default)
+ *   - lets people search YouTube from the player (turn it on in YT_SEARCH below)
  *
  * It is self-contained: it injects its own styles, markup and menu item, so routine.html
  * only needs   <script src="routine-audio.js" defer></script>
@@ -13,43 +14,58 @@
   if (window.__routineAudioLoaded) return;
   window.__routineAudioLoaded = true;
 
+  // ---------------------------------------------------------------------------------------------
+  // YouTube search settings. Leave both empty to keep search switched off (people can still paste links).
+  //   proxy:  RECOMMENDED. The address of your Cloudflare Worker (see YOUTUBE_SEARCH_SETUP.md).
+  //           The API key stays secret there and every student shares one cache.
+  //   apiKey: Simple option: a Google "YouTube Data API v3" key, restricted to your website.
+  //           It is visible to anyone who views this file, so always restrict it in Google Cloud.
+  // ---------------------------------------------------------------------------------------------
+  const YT_SEARCH = {
+    proxy: "",
+    apiKey: ""
+  };
+
   const CSS = `
-  #island{--ease:cubic-bezier(.2,.9,.25,1.03);position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));
-    width:216px;height:50px;transform:translateX(-50%);border-radius:25px;background:#000;color:#fff;overflow:hidden;
-    cursor:pointer;z-index:55;contain:layout style;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;
-    font-family:-apple-system,"SF Pro Display",system-ui,sans-serif;
-    box-shadow:inset 0 0 0 .5px rgba(255,255,255,.14),0 14px 34px rgba(0,0,0,.45);
-    transition:width .3s var(--ease),height .3s var(--ease),border-radius .3s var(--ease),box-shadow .4s,transform .2s;
-    animation:isRise .6s var(--ease) backwards}
-  @keyframes isRise{from{transform:translateX(-50%) translateY(90px) scale(.5);opacity:0}}
-  #island:active{transform:translateX(-50%) scale(.965)}
-  #island:focus-visible{outline:3px solid #4ade80;outline-offset:3px}
-  #island.open{width:min(92vw,372px);height:206px;border-radius:40px;cursor:default}
-  #island.open.editing{height:min(var(--edit-h,472px),calc(100vh - 40px));height:min(var(--edit-h,472px),calc(100dvh - 40px))}
-  #island.audible{box-shadow:inset 0 0 0 .5px rgba(255,255,255,.14),0 10px 44px rgba(52,211,153,.45),0 14px 34px rgba(0,0,0,.4)}
+  #island{--w:min(92vw,372px);--ease:cubic-bezier(.2,.9,.25,1.03);position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));
+    width:0;height:0;z-index:55;color:#fff;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;
+    font-family:-apple-system,"SF Pro Display",system-ui,sans-serif}
 
-  /* visualizer: a soft background layer behind everything (only moves while sound is really playing) */
-  #island .viz{position:absolute;left:0;right:0;bottom:0;height:min(100%,170px);display:flex;align-items:flex-end;gap:3px;
-    padding:0 12px;pointer-events:none;opacity:.5;transition:opacity .4s}
-  #island .viz i{flex:1;height:100%;border-radius:3px 3px 0 0;transform-origin:50% 100%;transform:scaleY(.03);will-change:transform;
-    background:linear-gradient(to top,rgba(52,211,153,.8),rgba(52,211,153,.08))}
-  #island.editing .viz{opacity:.12}
+  /* The three surfaces (pill, player card, songs sheet) are drawn once and then only moved with
+     transform + opacity. Opening and closing never redo layout or repaint, so it runs on the GPU. */
+  #island .pill,#island .card,#island .sheet{position:absolute;background:#000;overflow:hidden;contain:layout style;
+    box-shadow:inset 0 0 0 .5px rgba(255,255,255,.14),0 8px 22px rgba(0,0,0,.4);will-change:transform,opacity}
+  #island.audible .pill,#island.audible .card{
+    box-shadow:inset 0 0 0 .5px rgba(255,255,255,.14),0 8px 28px rgba(52,211,153,.38),0 8px 22px rgba(0,0,0,.4)}
+  @keyframes isRise{from{transform:translateY(80px) scale(.6);opacity:0}}
 
-  #island .art{position:absolute;left:10px;top:10px;width:30px;height:30px;border-radius:9px;overflow:hidden;
-    background:linear-gradient(135deg,#34d399,#16a34a 60%,#0f766e);display:grid;place-items:center;font-size:14px;
-    transition:left .3s var(--ease),top .3s var(--ease),width .3s var(--ease),height .3s var(--ease),border-radius .3s var(--ease),transform .3s var(--ease)}
+  /* closed: the small pill */
+  #island .pill{left:-108px;bottom:0;width:216px;height:50px;border-radius:25px;cursor:pointer;transform-origin:50% 100%;
+    animation:isRise .5s var(--ease) backwards;
+    transition:opacity .16s .06s,transform .24s .02s var(--ease),visibility 0s}
+  #island .pill:active{transform:scale(.96)}
+  #island .pill:focus-visible{outline:3px solid #4ade80;outline-offset:3px}
+  #island.open .pill{opacity:0;transform:scale(.7);visibility:hidden;pointer-events:none;
+    transition:opacity .1s,transform .2s var(--ease),visibility 0s .2s}
+
+  /* open: the player card grows out of the pill */
+  #island .card{left:calc(var(--w) / -2);bottom:0;width:var(--w);height:206px;border-radius:40px;transform-origin:50% 100%;
+    opacity:0;transform:scale(.6);visibility:hidden;pointer-events:none;
+    transition:opacity .12s,transform .2s,visibility 0s .2s}
+  #island.open .card{opacity:1;transform:none;visibility:visible;pointer-events:auto;
+    transition:opacity .16s,transform .28s var(--ease),visibility 0s}
+
+  #island .art{position:absolute;overflow:hidden;background:linear-gradient(135deg,#34d399,#16a34a 60%,#0f766e);display:grid;place-items:center}
   #island .art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scale(1.35)}
-  #island.open .art{left:20px;top:20px;width:58px;height:58px;border-radius:16px;font-size:24px}
-  #island.open:not(.audible) .art{transform:scale(.86)}
+  #island .pill .art{left:10px;top:10px;width:30px;height:30px;border-radius:9px;font-size:14px}
+  #island .card .art{left:20px;top:20px;width:58px;height:58px;border-radius:16px;font-size:24px;transition:transform .25s var(--ease)}
+  #island:not(.audible) .card .art{transform:scale(.86)}
+  #island .label{position:absolute;left:50px;top:0;line-height:50px;font-size:13px;font-weight:600;color:#d1d1d6}
 
-  #island .label{position:absolute;left:50px;top:0;line-height:50px;font-size:13px;font-weight:600;color:#d1d1d6;transition:opacity .12s}
-  #island.open .label{opacity:0}
+  /* real visualizer: one canvas behind the content, drawn only while uploaded music is playing */
+  #island canvas.viz{position:absolute;left:0;bottom:0;width:100%;height:100%;pointer-events:none;opacity:.55}
+  #island .card canvas.viz{height:min(100%,130px)}
 
-  /* expanded-only content: hidden and unfocusable while collapsed */
-  #island .h{opacity:0;transform:scale(.92);pointer-events:none;visibility:hidden;
-    transition:opacity .12s,transform .18s,visibility 0s .18s}
-  #island.open .h{opacity:1;transform:none;pointer-events:auto;visibility:visible;
-    transition:opacity .2s .05s,transform .3s .05s var(--ease),visibility 0s}
   #island .info{position:absolute;left:92px;right:24px;top:30px}
   #island .info b{display:block;font-size:17px;font-weight:600;letter-spacing:-.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #island .info span{display:block;font-size:14px;color:#8e8e93;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -57,8 +73,7 @@
 
   /* seek bar: tall touch area, draggable, with a handle */
   #island .seek{position:relative;height:32px;margin:-13px 0 -13px;touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
-  #island .rail{position:absolute;left:0;right:0;top:13px;height:6px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden;
-    transition:height .18s,top .18s}
+  #island .rail{position:absolute;left:0;right:0;top:13px;height:6px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden}
   #island .fill{height:100%;width:0;background:#fff;border-radius:3px}
   #island .knob{position:absolute;top:16px;left:0;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#fff;
     box-shadow:0 1px 5px rgba(0,0,0,.55);transition:transform .15s}
@@ -71,20 +86,20 @@
 
   #island .ctrls{position:absolute;left:0;right:0;top:138px;height:48px;display:flex;justify-content:center;align-items:center;gap:32px}
   #island button{background:none;border:0;color:#fff;padding:0;font:inherit;cursor:pointer;display:grid;place-items:center;
-    touch-action:manipulation;transition:transform .2s var(--ease),opacity .2s}
-  #island button:active{transform:scale(.82);opacity:.7}
+    touch-action:manipulation;transition:transform .15s,opacity .15s}
+  #island button:active{transform:scale(.85);opacity:.7}
   #island button:focus-visible{outline:2px solid #4ade80;outline-offset:3px;border-radius:12px}
   #island .skip svg{width:30px;height:30px}
   #island .pp{width:48px;height:48px;position:relative}
-  #island .pp svg{position:absolute;width:44px;height:44px;transition:opacity .15s,transform .25s var(--ease)}
+  #island .pp svg{position:absolute;width:44px;height:44px;transition:opacity .15s,transform .2s}
   #island .pp .pa{opacity:0;transform:scale(.4) rotate(-45deg)}
   #island.playing .pp .pl{opacity:0;transform:scale(.4) rotate(45deg)}
   #island.playing .pp .pa{opacity:1;transform:none}
 
-  /* songs button (centre of the time row) and previous / next song */
+  /* "Add music" button (centre of the time row) and previous / next song */
   #island .listbtn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 13px 0 8px;border-radius:14px;
     background:rgba(255,255,255,.14);font-size:12.5px;font-weight:600;color:#fff}
-  #island .listbtn svg{width:18px;height:18px;transition:transform .25s var(--ease)}
+  #island .listbtn svg{width:18px;height:18px;transition:transform .2s}
   #island.editing .listbtn{background:#22a566;color:#04210f}
   #island.editing .listbtn svg{transform:rotate(45deg)}
   #island .mini{position:absolute;top:145px;width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.12)}
@@ -94,10 +109,14 @@
   #island #isNext svg{transform:scaleX(-1)}
   #island:not(.multi) .mini{display:none}
 
-  /* songs panel */
-  #island .editor{position:absolute;left:22px;right:22px;top:204px;bottom:16px;display:flex;flex-direction:column;
-    opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s,visibility 0s .12s}
-  #island.open.editing .editor{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .2s .1s,visibility 0s}
+  /* the songs sheet: its own panel that slides up above the player */
+  #island .sheet{left:calc(var(--w) / -2);bottom:214px;width:var(--w);padding:16px 18px 18px;border-radius:28px;
+    display:flex;flex-direction:column;transform-origin:50% 100%;
+    max-height:min(440px,calc(100vh - 270px));max-height:min(440px,calc(100dvh - 270px));
+    opacity:0;transform:translateY(14px) scale(.96);visibility:hidden;pointer-events:none;
+    transition:opacity .12s,transform .18s,visibility 0s .18s}
+  #island.open.editing .sheet{opacity:1;transform:none;visibility:visible;pointer-events:auto;
+    transition:opacity .16s,transform .26s var(--ease),visibility 0s}
   #island .row{display:flex;gap:8px;flex:none}
   #island #isInput{flex:1;min-width:0;height:40px;border:0;border-radius:12px;padding:0 12px;background:rgba(255,255,255,.12);
     color:#fff;font:inherit;font-size:16px;-webkit-user-select:text;user-select:text}
@@ -109,7 +128,7 @@
   #island .save{height:40px;padding:0 16px;border-radius:12px;background:#22a566;color:#04210f;font-size:15px;font-weight:700}
   #island .msg{flex:none;margin-top:7px;font-size:12px;line-height:16px;color:#8e8e93}
   #island .msg.bad{color:#fbbf24}
-  #island .list{flex:1;min-height:0;margin-top:8px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+  #island .list{flex:1 1 auto;min-height:0;margin-top:8px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
     display:flex;flex-direction:column;gap:6px;scrollbar-width:none}
   #island .list::-webkit-scrollbar{display:none}
   #island .item{flex:none;display:flex;align-items:center;border-radius:12px;background:rgba(255,255,255,.07)}
@@ -125,8 +144,14 @@
   #island .rm{width:36px;height:36px;margin-right:4px;border-radius:50%;flex:none;color:#8e8e93}
   #island .rm svg{width:16px;height:16px}
   #island .none{margin:4px 2px;font-size:13px;color:#8e8e93}
+  #island .rhead{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 2px 2px;font-size:12px;color:#8e8e93}
+  #island .rhead span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #island .rhead button{flex:none;font-size:12px;font-weight:600;color:#7ff0b4;padding:4px 2px}
+  #island .act{width:36px;height:36px;margin-right:4px;border-radius:50%;flex:none;background:rgba(255,255,255,.1)}
+  #island .act svg{width:17px;height:17px}
+  #island .act[disabled]{opacity:.55;pointer-events:none;color:#7ff0b4}
 
-  #island iframe{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;border:0}
+  #island iframe{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0}
   #island #isFile{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 
   /* keep page content and the existing toast clear of the player */
@@ -150,44 +175,52 @@
 
   const MARKUP = `
 <div class="isl-spacer" aria-hidden="true"></div>
-<div id="island" role="button" tabindex="0" aria-label="Open music player" aria-expanded="false">
-  <div class="viz" id="isViz" aria-hidden="true"></div>
-  <div class="art" id="isArt">♪</div>
-  <div class="label">Tap to open</div>
-  <div class="info h"><b id="isTitle">Loading…</b><span id="isSub">Paused</span></div>
-  <div class="prog h">
-    <div class="seek" id="isTrack" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0:00">
-      <div class="rail"><div class="fill" id="isFill"></div></div>
-      <div class="knob" id="isKnob"></div>
+<div id="island">
+  <div class="pill" id="isPill" role="button" tabindex="0" aria-label="Open music player" aria-expanded="false">
+    <canvas class="viz" id="isVizP" aria-hidden="true"></canvas>
+    <div class="art" id="isArtP">♪</div>
+    <div class="label">Tap to open</div>
+  </div>
+
+  <div class="card" id="isCard" role="group" aria-label="Music player">
+    <canvas class="viz" id="isVizC" aria-hidden="true"></canvas>
+    <div class="art" id="isArt">♪</div>
+    <div class="info"><b id="isTitle">Loading…</b><span id="isSub">Paused</span></div>
+    <div class="prog">
+      <div class="seek" id="isTrack" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0:00">
+        <div class="rail"><div class="fill" id="isFill"></div></div>
+        <div class="knob" id="isKnob"></div>
+      </div>
+      <div class="times">
+        <span id="isCur">0:00</span>
+        <button class="listbtn" id="isList" type="button" aria-label="Add music or manage songs" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 7.5v9M7.5 12h9"/></svg>
+          <span id="isCount">Add music</span>
+        </button>
+        <span id="isDur">0:00</span>
+      </div>
     </div>
-    <div class="times">
-      <span id="isCur">0:00</span>
-      <button class="listbtn" id="isList" type="button" aria-label="Add music or manage songs" aria-expanded="false">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 7.5v9M7.5 12h9"/></svg>
-        <span id="isCount">Add music</span>
+    <div class="ctrls">
+      <button class="skip" id="isBack" type="button" aria-label="Back 10 seconds"><svg viewBox="0 0 24 24" fill="#fff"><path d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/><text x="12" y="16" font-size="7" font-weight="700" text-anchor="middle">10</text></svg></button>
+      <button class="pp" id="isPP" type="button" aria-label="Play">
+        <svg class="pl" viewBox="0 0 24 24" fill="#fff"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.5-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg>
+        <svg class="pa" viewBox="0 0 24 24" fill="#fff"><rect x="6" y="5" width="4.2" height="14" rx="1.4"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.4"/></svg>
       </button>
-      <span id="isDur">0:00</span>
+      <button class="skip" id="isFwd" type="button" aria-label="Forward 10 seconds"><svg viewBox="0 0 24 24" fill="#fff"><path transform="translate(24 0) scale(-1 1)" d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/><text x="12" y="16" font-size="7" font-weight="700" text-anchor="middle">10</text></svg></button>
     </div>
+    <button class="mini" id="isPrev" type="button" aria-label="Previous song"><svg viewBox="0 0 24 24" fill="#fff"><rect x="5" y="5" width="2.6" height="14" rx="1.1"/><path d="M19 6.2v11.6a.9.9 0 0 1-1.4.8l-8.1-5.8a.9.9 0 0 1 0-1.6l8.1-5.8a.9.9 0 0 1 1.4.8z"/></svg></button>
+    <button class="mini" id="isNext" type="button" aria-label="Next song"><svg viewBox="0 0 24 24" fill="#fff"><rect x="5" y="5" width="2.6" height="14" rx="1.1"/><path d="M19 6.2v11.6a.9.9 0 0 1-1.4.8l-8.1-5.8a.9.9 0 0 1 0-1.6l8.1-5.8a.9.9 0 0 1 1.4.8z"/></svg></button>
   </div>
-  <div class="ctrls h">
-    <button class="skip" id="isBack" type="button" aria-label="Back 10 seconds"><svg viewBox="0 0 24 24" fill="#fff"><path d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/><text x="12" y="16" font-size="7" font-weight="700" text-anchor="middle">10</text></svg></button>
-    <button class="pp" id="isPP" type="button" aria-label="Play">
-      <svg class="pl" viewBox="0 0 24 24" fill="#fff"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.5-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg>
-      <svg class="pa" viewBox="0 0 24 24" fill="#fff"><rect x="6" y="5" width="4.2" height="14" rx="1.4"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.4"/></svg>
-    </button>
-    <button class="skip" id="isFwd" type="button" aria-label="Forward 10 seconds"><svg viewBox="0 0 24 24" fill="#fff"><path transform="translate(24 0) scale(-1 1)" d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/><text x="12" y="16" font-size="7" font-weight="700" text-anchor="middle">10</text></svg></button>
-  </div>
-  <button class="mini h" id="isPrev" type="button" aria-label="Previous song"><svg viewBox="0 0 24 24" fill="#fff"><rect x="5" y="5" width="2.6" height="14" rx="1.1"/><path d="M19 6.2v11.6a.9.9 0 0 1-1.4.8l-8.1-5.8a.9.9 0 0 1 0-1.6l8.1-5.8a.9.9 0 0 1 1.4.8z"/></svg></button>
-  <button class="mini h" id="isNext" type="button" aria-label="Next song"><svg viewBox="0 0 24 24" fill="#fff"><rect x="5" y="5" width="2.6" height="14" rx="1.1"/><path d="M19 6.2v11.6a.9.9 0 0 1-1.4.8l-8.1-5.8a.9.9 0 0 1 0-1.6l8.1-5.8a.9.9 0 0 1 1.4.8z"/></svg></button>
-  <div class="editor" id="isEditor">
+
+  <div class="sheet" id="isSheet" role="dialog" aria-label="Add music">
     <div class="row">
-      <input id="isInput" type="url" inputmode="url" placeholder="Paste a YouTube link" aria-label="YouTube link" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <input id="isInput" type="text" inputmode="search" enterkeyhint="go" placeholder="Paste a YouTube link" aria-label="Search YouTube or paste a link" autocomplete="off" autocapitalize="off" spellcheck="false">
       <button class="upload" id="isUpload" type="button" aria-label="Upload music from this device" title="Upload music from this device"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg></button>
       <button class="save" id="isSave" type="button">Add</button>
     </div>
     <div class="msg" id="isMsg" role="status"></div>
     <div class="list" id="isItems" role="list"></div>
-    <input id="isFile" type="file" multiple accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.flac,.weba,.webm,.mp4" tabindex="-1" aria-hidden="true">
+    <input id="isFile" type="file" multiple accept="audio/*,video/mp4,video/webm,video/quicktime,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.flac,.weba,.webm,.mp4,.m4v,.mov,.mkv,.3gp" tabindex="-1" aria-hidden="true">
   </div>
   <iframe id="isFrame" allow="autoplay; encrypted-media" title="Music player" tabindex="-1" aria-hidden="true"></iframe>
 </div>
@@ -225,17 +258,19 @@
     const STORE = "routineIslandPlaylist_v1";
     const OLD_STORE = "routineIslandSong_v1";   // earlier single-song version
     const BG_KEY = "routineIslandBg_v1";
-    const HINT = "Paste a YouTube link or upload music from your device. Up to " + MAX_SONGS + " songs.";
+    const searchOn = !!(YT_SEARCH.proxy || YT_SEARCH.apiKey);
+    const HINT = (searchOn ? "Search YouTube or paste a link, or upload music from your device. Up to "
+                           : "Paste a YouTube link or upload music from your device. Up to ") + MAX_SONGS + " songs.";
     const ID_RE = /^[\w-]{11}$/, FILE_RE = /^f_[a-z0-9]{6,40}$/;
-    const AUDIO_EXT = /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|weba|webm|mp4)$/i;
+    const AUDIO_EXT = /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|weba)$/i;
+    const VIDEO_EXT = /\.(mp4|m4v|mov|webm|mkv|3gp)$/i;   // videos are played as audio only
 
     const $ = id => document.getElementById(id);
-    const island = $("island"), frame = $("isFrame"), titleEl = $("isTitle"), subEl = $("isSub");
-    const msgEl = $("isMsg"), input = $("isInput"), art = $("isArt"), listEl = $("isItems");
+    const island = $("island"), pill = $("isPill"), card = $("isCard");
+    const frame = $("isFrame"), titleEl = $("isTitle"), subEl = $("isSub");
+    const msgEl = $("isMsg"), input = $("isInput"), listEl = $("isItems");
     const seek = $("isTrack"), fillEl = $("isFill"), knob = $("isKnob"), fileInput = $("isFile");
-    const vizEl = $("isViz");
-    for (let k = 0; k < 32; k++) vizEl.appendChild(document.createElement("i"));
-    const bars = [...vizEl.children];
+    const cvC = $("isVizC"), cvP = $("isVizP");
 
     // ---- state ----
     let playing = false;      // the button shows "pause" (the person asked for play)
@@ -257,7 +292,7 @@
       const s = JSON.parse(localStorage.getItem(STORE) || "null");
       if (s && Array.isArray(s.songs)) {
         songs = s.songs.filter(validSong).slice(0, MAX_SONGS).map(x => x.k === "file"
-          ? { k: "file", id: x.id, title: String(x.title || ""), size: +x.size || 0 }
+          ? { k: "file", id: x.id, title: String(x.title || ""), size: +x.size || 0, video: !!x.video }
           : { k: "yt", id: x.id, title: String(x.title || "") });
         index = Math.min(Math.max(parseInt(s.index, 10) || 0, 0), Math.max(songs.length - 1, 0));
       } else {
@@ -310,18 +345,29 @@
       return id && ID_RE.test(id) ? id : null;
     }
 
-    const fmt = s => { s = isFinite(s) && s > 0 ? s : 0; return Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0"); };
+    const fmt = s => {                                   // 4:13, or 1:02:03 for long songs
+      s = isFinite(s) && s > 0 ? s : 0;
+      const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = Math.floor(s % 60);
+      return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0");
+    };
     const mb = n => (n / 1048576 >= 10 ? Math.round(n / 1048576) : Math.round(n / 104857.6) / 10) + " MB";
 
     // ---- cover art + "now" display ----
-    const img = new Image();
-    img.alt = "";
-    img.onload = () => { art.textContent = ""; art.appendChild(img); };
-    img.onerror = () => { if (img.parentNode) { img.remove(); art.textContent = "♪"; } };
+    const artBoxes = [$("isArt"), $("isArtP")];
+    const artImgs = artBoxes.map(box => {
+      const im = new Image();
+      im.alt = "";
+      im.onload = () => { box.textContent = ""; box.appendChild(im); };
+      im.onerror = () => { if (im.parentNode) { im.remove(); box.textContent = "♪"; } };
+      return im;
+    });
     function setArt() {
       const s = current();
-      if (!s || s.k === "file") { if (img.parentNode) img.remove(); art.textContent = "♪"; return; }
-      img.src = "https://i.ytimg.com/vi/" + s.id + "/hqdefault.jpg";
+      artBoxes.forEach((box, i) => {
+        const im = artImgs[i];
+        if (!s || s.k === "file") { if (im.parentNode) im.remove(); box.textContent = "♪"; return; }
+        im.src = "https://i.ytimg.com/vi/" + s.id + "/hqdefault.jpg";
+      });
     }
     function subText() {
       const base = playing ? (audible ? "Now playing" : "Loading…") : "Paused";
@@ -348,6 +394,7 @@
       if (audible === v) return;
       audible = v;
       island.classList.toggle("audible", v);
+      if (v) startViz();
       updateSub(); updateMediaState();
     }
     function setConfirmed(v) { confirmed = v; if (!v) setAudible(false); }
@@ -456,7 +503,7 @@
       }
       missingIds.delete(s.id);
       if (fileUrl) URL.revokeObjectURL(fileUrl);
-      fileUrl = URL.createObjectURL(rec.blob);
+      fileUrl = URL.createObjectURL(playableBlob(rec));
       fileActive = true;
       audio.src = fileUrl; audio.load();
       fileReady = true;
@@ -466,7 +513,7 @@
       if (isFile() && !fileReady && !fileLoading) loadFileSong(current(), ++fileToken);
     }
     const alive = () => fileActive && isFile();
-    audio.addEventListener("playing", () => { if (alive()) onState(1); });
+    audio.addEventListener("playing", () => { if (alive()) { onState(1); connectAnalyser(); } });
     audio.addEventListener("pause", () => { if (alive() && !audio.ended) onState(2); });
     audio.addEventListener("waiting", () => { if (alive()) onState(3); });
     audio.addEventListener("ended", () => { if (alive()) onState(0); });
@@ -627,18 +674,46 @@
       });
     }
 
-    function addSong(id) {
+    function addSong(id, title) {
       if (songs.some(s => s.k === "yt" && s.id === id)) { setMsg("That song is already in your list.", true); return false; }
       if (songs.length >= MAX_SONGS) { setMsg("Your list is full (" + MAX_SONGS + " songs). Remove one first.", true); return false; }
-      songs.push({ k: "yt", id, title: "" });
+      songs.push({ k: "yt", id, title: title || "" });
       persist(); renderNow(); refreshList();
-      fillTitle(id);
+      if (!title) fillTitle(id);
       if (songs.length === 1) playTrack(0, true);      // first song starts playing
       return true;
     }
 
     // ---- uploading music from the device ----
-    const isAudioFile = f => /^audio\//.test(f.type) || AUDIO_EXT.test(f.name);
+    const isVideoFile = f => /^video\//.test(f.type) || (!f.type && VIDEO_EXT.test(f.name));
+    const isAudioFile = f => /^audio\//.test(f.type) || AUDIO_EXT.test(f.name) || isVideoFile(f) || VIDEO_EXT.test(f.name);
+    // A video file (mp4, mov, webm...) is played as audio only. Give the player an audio type so it
+    // ignores the picture and treats the file like an mp3.
+    function playableBlob(rec) {
+      const t = rec.type || (rec.blob && rec.blob.type) || "", n = (rec.name || "").toLowerCase();
+      if (/^audio\//.test(t)) return rec.blob;
+      let type = "";
+      if (/\.(mp4|m4v|mov|3gp)$/.test(n) || /^video\/(mp4|quicktime|x-m4v|3gpp)/.test(t)) type = "audio/mp4";
+      else if (/\.webm$/.test(n) || /^video\/webm/.test(t)) type = "audio/webm";
+      return type ? new Blob([rec.blob], { type }) : rec.blob;
+    }
+    // Check that this device can really play the sound of a video before saving it.
+    function probePlayable(file) {
+      return new Promise(res => {
+        const a = new Audio();
+        const url = URL.createObjectURL(playableBlob({ blob: file, type: file.type, name: file.name }));
+        let done = false;
+        const end = ok => {
+          if (done) return; done = true; clearTimeout(timer);
+          a.removeAttribute("src"); a.load(); URL.revokeObjectURL(url); res(ok);
+        };
+        const timer = setTimeout(() => end(true), 8000);       // very slow device: assume it is fine
+        a.preload = "metadata";
+        a.addEventListener("loadedmetadata", () => end(true));
+        a.addEventListener("error", () => end(false));
+        a.src = url;
+      });
+    }
     const cleanName = n => n.replace(/\.[^.]+$/, "").replace(/[_]+/g, " ").trim() || "Your music";
     const newId = () => "f_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let uploading = false;
@@ -646,12 +721,15 @@
       if (uploading || !files.length) return;
       uploading = true; $("isUpload").disabled = true;
       let added = 0, notAudio = 0, dupes = 0, full = false, failed = "";
+      const cantPlay = [];
       for (const f of files) {
         if (songs.length >= MAX_SONGS) { full = true; break; }
         if (!isAudioFile(f)) { notAudio++; continue; }
         const title = cleanName(f.name);
         if (songs.some(s => s.k === "file" && s.title === title && s.size === f.size)) { dupes++; continue; }
         setMsg("Saving " + f.name + "…");
+        const video = isVideoFile(f) || (!/^audio\//.test(f.type) && VIDEO_EXT.test(f.name));
+        if (video && !(await probePlayable(f))) { cantPlay.push(f.name); continue; }
         const id = newId();
         try {
           await idbPut({ id, blob: f, name: f.name, type: f.type, size: f.size, added: Date.now() });
@@ -661,7 +739,7 @@
             : "This browser could not save the music here.";
           break;
         }
-        songs.push({ k: "file", id, title, size: f.size });
+        songs.push({ k: "file", id, title, size: f.size, video });
         added++;
         persist(); renderNow(); refreshList();
         if (songs.length === 1) playTrack(0, true);
@@ -670,10 +748,11 @@
       const bits = [];
       if (added) bits.push("Added " + added + (added === 1 ? " song." : " songs.") + " Saved on this device.");
       if (dupes) bits.push(dupes + " already in your list.");
+      if (cantPlay.length) bits.push((cantPlay.length === 1 ? cantPlay[0] : cantPlay.length + " videos") + " can't be played as audio on this device.");
       if (notAudio) bits.push(notAudio + (notAudio === 1 ? " file is" : " files are") + " not music.");
       if (full) bits.push("List is full (" + MAX_SONGS + " songs).");
       if (failed) bits.push(failed);
-      setMsg(bits.join(" ") || "Nothing was added.", !!(failed || full || (notAudio && !added) || (dupes && !added)));
+      setMsg(bits.join(" ") || "Nothing was added.", !!(failed || full || (notAudio && !added) || (dupes && !added) || (cantPlay.length && !added)));
       uploading = false; $("isUpload").disabled = false;
     }
     $("isUpload").onclick = () => { if (!uploading) fileInput.click(); };
@@ -727,7 +806,7 @@
         nm.appendChild(t);
         if (s.k === "file") {
           const sub = document.createElement("span"); sub.className = "s";
-          sub.textContent = gone ? "File missing. Upload it again." : "On this device" + (s.size ? ", " + mb(s.size) : "");
+          sub.textContent = gone ? "File missing. Upload it again." : (s.video ? "Audio from video" : "On this device") + (s.size ? ", " + mb(s.size) : "");
           nm.appendChild(sub);
         }
         pick.append(thumb, nm);
@@ -743,21 +822,151 @@
         listEl.appendChild(item);
       });
       listEl.scrollTop = top;
-      fitPanel();
     }
-    // Make the open panel just tall enough for its list (capped by the screen height).
-    function fitPanel() {
-      if (!editing) return;
-      const h = 204 + 40 + 7 + msgEl.offsetHeight + 8 + listEl.scrollHeight + 18;
-      island.style.setProperty("--edit-h", Math.ceil(h) + "px");
+    function refreshList() { if (!editing) return; if (searchView) renderResults(); else renderList(); }
+
+    // ---- YouTube search ----
+    const SEARCH_CACHE = "routineIslandSearch_v1";
+    let searchView = false, results = [], lastQuery = "", searching = false;
+    const decodeHtml = t => { const a = document.createElement("textarea"); a.innerHTML = t; return a.value; };
+    const isoSecs = iso => {
+      const m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso || "");
+      return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0;
+    };
+    const cacheRead = q => {            // the same search within a day costs nothing
+      try { const e = JSON.parse(localStorage.getItem(SEARCH_CACHE) || "{}")[q]; if (e && Date.now() - e.t < 864e5) return e.r; } catch (x) {}
+      return null;
+    };
+    const cacheWrite = (q, r) => {
+      try {
+        const c = JSON.parse(localStorage.getItem(SEARCH_CACHE) || "{}");
+        c[q] = { t: Date.now(), r };
+        Object.keys(c).sort((a, b) => c[b].t - c[a].t).slice(30).forEach(k => delete c[k]);
+        localStorage.setItem(SEARCH_CACHE, JSON.stringify(c));
+      } catch (x) {}
+    };
+    const cleanResults = list => (Array.isArray(list) ? list : []).filter(r => r && ID_RE.test(r.id)).slice(0, 15)
+      .map(r => ({ id: r.id, title: String(r.title || "").slice(0, 150), channel: String(r.channel || "").slice(0, 60), secs: +r.secs || 0 }));
+    const failKind = reason => /quota|limit/i.test(reason) ? "quota"
+      : /key|referer|access|forbidden|disabled/i.test(reason) ? "config" : "fail";
+
+    async function apiSearch(q) {
+      if (YT_SEARCH.proxy) {
+        const r = await fetch(YT_SEARCH.proxy.replace(/\/+$/, "") + "/?q=" + encodeURIComponent(q));
+        if (r.status === 429) throw new Error("quota");
+        if (r.status === 403) throw new Error("config");
+        if (!r.ok) throw new Error("fail");
+        return cleanResults(await r.json());
+      }
+      const base = "https://www.googleapis.com/youtube/v3/";
+      const sp = new URLSearchParams({ part: "snippet", type: "video", videoEmbeddable: "true", safeSearch: "strict",
+        maxResults: "12", q, key: YT_SEARCH.apiKey });
+      const r = await fetch(base + "search?" + sp);
+      if (!r.ok) {
+        let reason = "";
+        try { const j = await r.json(); reason = j.error.errors[0].reason; } catch (x) {}
+        throw new Error(failKind(reason));
+      }
+      const items = ((await r.json()).items || []).filter(x => x.id && x.id.videoId);
+      const secs = {};
+      if (items.length) {                               // one cheap extra call gives every video's length
+        try {
+          const r2 = await fetch(base + "videos?" + new URLSearchParams({
+            part: "contentDetails", id: items.map(x => x.id.videoId).join(","), key: YT_SEARCH.apiKey }));
+          if (r2.ok) ((await r2.json()).items || []).forEach(v => { secs[v.id] = isoSecs(v.contentDetails && v.contentDetails.duration); });
+        } catch (x) {}
+      }
+      return cleanResults(items.map(x => ({ id: x.id.videoId, title: decodeHtml(x.snippet.title),
+        channel: decodeHtml(x.snippet.channelTitle), secs: secs[x.id.videoId] || 0 })));
     }
-    function refreshList() { if (editing) renderList(); }
+
+    async function doSearch(q) {
+      if (searching) return;
+      const key = q.toLowerCase().replace(/\s+/g, " ");
+      lastQuery = q; searchView = true; results = []; searching = true;
+      $("isSave").disabled = true;
+      setMsg("Searching…"); renderResults();
+      try {
+        let r = cacheRead(key);
+        if (!r) { r = await apiSearch(q); cacheWrite(key, r); }
+        results = r;
+        setMsg(r.length ? "Tap a song to play it, or tap + to add it." : "No results. Try different words.", !r.length);
+      } catch (e) {
+        results = [];
+        const kind = e && e.message;
+        setMsg(kind === "quota" ? "Search has reached its limit for today. Paste a link, or try again tomorrow."
+          : kind === "config" ? "Search is not set up correctly yet. Ask the site owner."
+          : navigator.onLine === false ? "You are offline. Search needs the internet."
+          : "Search did not work. Check your internet and try again.", true);
+      }
+      searching = false; $("isSave").disabled = false;
+      if (searchView) renderResults();
+    }
+
+    function renderResults() {
+      const top = listEl.scrollTop;
+      listEl.textContent = "";
+      const head = document.createElement("div");
+      head.className = "rhead";
+      const label = document.createElement("span");
+      label.textContent = "Results for \u201C" + lastQuery + "\u201D";
+      const back = document.createElement("button");
+      back.type = "button"; back.textContent = "My songs";
+      back.onclick = () => { searchView = false; setMsg(); renderList(); };
+      head.append(label, back);
+      listEl.appendChild(head);
+      if (searching || !results.length) {
+        const p = document.createElement("p");
+        p.className = "none";
+        p.textContent = searching ? "Searching…" : "Nothing to show.";
+        listEl.appendChild(p);
+        return;
+      }
+      results.forEach(r => {
+        const inList = songs.some(x => x.k === "yt" && x.id === r.id);
+        const item = document.createElement("div");
+        item.className = "item" + (current() && current().id === r.id ? " cur" : "");
+        item.setAttribute("role", "listitem");
+
+        const pick = document.createElement("button");
+        pick.type = "button"; pick.className = "pick";
+        pick.setAttribute("aria-label", "Play " + r.title);
+        const im = new Image();
+        im.alt = ""; im.loading = "lazy"; im.src = "https://i.ytimg.com/vi/" + r.id + "/default.jpg";
+        const nm = document.createElement("span");
+        nm.className = "nm";
+        const t = document.createElement("span"); t.className = "t"; t.textContent = r.title;
+        const sub = document.createElement("span"); sub.className = "s";
+        sub.textContent = r.channel + (r.secs ? ", " + fmt(r.secs) : "");
+        nm.append(t, sub);
+        pick.append(im, nm);
+        pick.onclick = () => playResult(r);
+
+        const add = document.createElement("button");
+        add.type = "button"; add.className = "act";
+        add.disabled = inList;
+        add.setAttribute("aria-label", (inList ? "Already in your list: " : "Add ") + r.title);
+        add.innerHTML = inList
+          ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
+          : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+        add.onclick = () => { if (addSong(r.id, r.title)) setMsg("Added \u201C" + (r.title.length > 40 ? r.title.slice(0, 40) + "…" : r.title) + "\u201D."); };
+
+        item.append(pick, add);
+        listEl.appendChild(item);
+      });
+      listEl.scrollTop = top;
+    }
+    function playResult(r) {
+      let i = songs.findIndex(x => x.k === "yt" && x.id === r.id);
+      if (i < 0) { if (!addSong(r.id, r.title)) return; i = songs.findIndex(x => x.k === "yt" && x.id === r.id); }
+      errorSkips = 0;
+      if (i !== index) playTrack(i, true); else pickSong(i);
+    }
 
     // ---- songs panel ----
     function setMsg(text, bad) {
       msgEl.textContent = text || HINT;
       msgEl.classList.toggle("bad", !!bad);
-      fitPanel();
     }
     function checkSavedFiles() {                 // mark uploaded songs whose file is no longer stored
       if (!songs.some(s => s.k === "file")) return;
@@ -778,47 +987,54 @@
         if (c) setTimeout(() => { if (editing) c.scrollIntoView({ block: "nearest" }); }, 400);
         songs.filter(s => s.k === "yt" && !s.title).forEach(s => fillTitle(s.id));
         if (!songs.length) setTimeout(() => { if (editing) input.focus({ preventScroll: true }); }, 380);
-      } else input.value = "";
+      } else { input.value = ""; searchView = false; syncSaveLabel(); }
+    }
+    const saveBtn = $("isSave");
+    input.placeholder = searchOn ? "Search YouTube or paste a link" : "Paste a YouTube link";
+    function syncSaveLabel() {
+      const t = input.value.trim();
+      saveBtn.textContent = searchOn && t && !parseYouTube(t) ? "Search" : "Add";
     }
     function submit() {
-      const id = parseYouTube(input.value);
-      if (!id) { setMsg("That is not a YouTube video link. Try again.", true); input.focus(); return; }
-      if (addSong(id)) { input.value = ""; setMsg("Added. Tap a song to play it."); }
+      const text = input.value.trim();
+      if (!text) { setMsg(searchOn ? "Type a song name to search, or paste a YouTube link." : "Paste a YouTube link first.", true); input.focus(); return; }
+      const id = parseYouTube(text);
+      if (id) {
+        searchView = false; if (editing) renderList();
+        if (addSong(id)) { input.value = ""; syncSaveLabel(); setMsg("Added. Tap a song to play it."); }
+        return;
+      }
+      if (!searchOn) { setMsg("That is not a YouTube video link. Try again.", true); input.focus(); return; }
+      doSearch(text);
     }
     $("isList").onclick = () => setEditing(!editing);
     $("isSave").onclick = submit;
     input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); submit(); } });
-    input.addEventListener("input", () => setMsg());
+    input.addEventListener("input", () => { if (!searching) setMsg(); syncSaveLabel(); });
 
     // ---- open / close (keyboard accessible) ----
+    let loadTimer = null;
     function setOpen(o) {
       island.classList.toggle("open", o);
-      island.setAttribute("aria-expanded", String(o));
+      pill.setAttribute("aria-expanded", String(o));
+      clearTimeout(loadTimer);
       if (o) {
-        loadFrame();
-        island.setAttribute("role", "group");
-        island.removeAttribute("tabindex");
-        island.setAttribute("aria-label", "Music player");
-      } else {
-        setEditing(false);
-        island.setAttribute("role", "button");
-        island.setAttribute("tabindex", "0");
-        island.setAttribute("aria-label", "Open music player");
-      }
+        // Start the YouTube player after the open animation has finished, so it never competes with it.
+        loadTimer = setTimeout(() => { if (island.classList.contains("open")) loadFrame(); }, 450);
+      } else setEditing(false);
     }
-    island.addEventListener("click", e => {
-      if (e.target.closest("button,.seek,.editor,input")) return;
-      setOpen(!island.classList.contains("open"));
+    pill.addEventListener("click", () => setOpen(true));
+    pill.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(true); $("isPP").focus({ preventScroll: true }); }
     });
-    island.addEventListener("keydown", e => {
-      if ((e.key === "Enter" || e.key === " ") && e.target === island && !island.classList.contains("open")) {
-        e.preventDefault(); setOpen(true); $("isPP").focus({ preventScroll: true });
-      }
+    card.addEventListener("click", e => {                 // tap on an empty part of the card closes it
+      if (e.target.closest("button,.seek,input")) return;
+      setOpen(false);
     });
     document.addEventListener("keydown", e => {
       if (e.key !== "Escape" || !island.classList.contains("open")) return;
       if (editing) { setEditing(false); $("isList").focus({ preventScroll: true }); }
-      else { setOpen(false); island.focus({ preventScroll: true }); }
+      else { setOpen(false); pill.focus({ preventScroll: true }); }
     });
     // composedPath is taken when the click happens, so it still works when the tapped
     // button was removed from the list while handling the click.
@@ -869,38 +1085,109 @@
       act("seekto", d => { if (d && d.seekTime != null && dur) { engSeek(d.seekTime); setProgress(d.seekTime, dur); } });
     }
 
+    // ---- real visualizer ----
+    // It reads the actual sound of uploaded music. (YouTube plays inside YouTube's own frame, which no
+    // website is allowed to listen to, so YouTube songs get the glow but no bars.)
+    let actx = null, analyser = null, freqData = null, srcNode = null, elemSrc = null, linkedUrl = null;
+    function ensureAudioContext() {
+      if (!songs.some(x => x.k === "file")) return;
+      if (!actx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        try { actx = new AC(); } catch (e) { return; }
+      }
+      if (actx.state === "suspended") actx.resume().catch(() => {});
+    }
+    ["click", "touchend", "keydown"].forEach(ev => island.addEventListener(ev, ensureAudioContext, true));
+    function connectAnalyser() {
+      if (!actx || actx.state !== "running" || !fileUrl || linkedUrl === fileUrl) return;
+      try {
+        if (!analyser) {
+          analyser = actx.createAnalyser();
+          analyser.fftSize = 256; analyser.smoothingTimeConstant = .7;
+          freqData = new Uint8Array(analyser.frequencyBinCount);
+        }
+        const cap = audio.captureStream || audio.mozCaptureStream;
+        if (cap) {                                   // listen to a copy: the sound itself is never rerouted
+          const st = cap.call(audio);
+          if (!st.getAudioTracks().length) return;
+          if (srcNode) { try { srcNode.disconnect(); } catch (e) {} }
+          srcNode = actx.createMediaStreamSource(st);
+          srcNode.connect(analyser);
+        } else if (!elemSrc && !bgPlay) {            // Safari: has to sit in the sound path
+          elemSrc = actx.createMediaElementSource(audio);
+          elemSrc.connect(analyser); analyser.connect(actx.destination);
+        } else if (!elemSrc) return;
+        linkedUrl = fileUrl;
+      } catch (e) {}
+      startViz();
+    }
+
+    const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const NB = 28, lv = new Float32Array(NB);
+    // bars are spaced on a log scale (low notes get more room, as in real music), from bin 1 to bin 96 of 128
+    const binLo = [], binHi = [];
+    for (let k = 0; k < NB; k++) {
+      const lo = Math.round(Math.pow(96, k / NB)), next = Math.round(Math.pow(96, (k + 1) / NB));
+      binLo.push(Math.min(127, lo)); binHi.push(Math.min(127, Math.max(lo, next - 1)));
+    }
+    let vizRaf = 0, lastDraw = 0, lastOpen = null;
+    function fitCanvas(cv) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5), w = cv.clientWidth, h = cv.clientHeight;
+      if (!w || !h) return 0;
+      const W = Math.round(w * dpr), H = Math.round(h * dpr);
+      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; cv._g = null; }
+      return dpr;
+    }
+    function paintBars(cv, strength) {
+      const dpr = fitCanvas(cv);
+      if (!dpr) return;
+      const g = cv.getContext("2d"), W = cv.width, H = cv.height;
+      if (!cv._g) {
+        cv._g = g.createLinearGradient(0, H, 0, 0);
+        cv._g.addColorStop(0, "rgba(52,211,153,.85)"); cv._g.addColorStop(1, "rgba(52,211,153,.1)");
+      }
+      g.clearRect(0, 0, W, H);
+      g.fillStyle = cv._g;
+      const pad = 12 * dpr, gap = 3 * dpr, bw = (W - pad * 2 - gap * (NB - 1)) / NB;
+      for (let k = 0; k < NB; k++) {
+        if (lv[k] < .012) continue;
+        const h = Math.max(2 * dpr, lv[k] * H * strength);
+        g.fillRect(pad + k * (bw + gap), H - h, bw, h);
+      }
+    }
+    function clearBars(cv) { const g = cv.getContext("2d"); g.clearRect(0, 0, cv.width, cv.height); }
+    function vizTick(ts) {
+      vizRaf = requestAnimationFrame(vizTick);
+      if (ts - lastDraw < 30) return;                 // about 30 frames a second: smooth and easy on old phones
+      lastDraw = ts;
+      const live = audible && analyser && isFile() && !reduce;
+      if (live) analyser.getByteFrequencyData(freqData);
+      let any = false;
+      for (let k = 0; k < NB; k++) {
+        let target = 0;
+        if (live) {                                     // each bar = the loudest frequency in its band
+          let m = 0;
+          for (let b = binLo[k]; b <= binHi[k]; b++) if (freqData[b] > m) m = freqData[b];
+          target = Math.min(1, Math.pow(m / 255, 1.5) * (1 + .9 * k / NB));
+        }
+        lv[k] += (target - lv[k]) * (target > lv[k] ? .7 : .22);
+        if (lv[k] > .012) any = true;
+      }
+      const open = island.classList.contains("open");
+      if (open !== lastOpen) { clearBars(open ? cvP : cvC); lastOpen = open; }
+      paintBars(open ? cvC : cvP, open ? .8 : .95);
+      if (!live && !any) stopViz();
+    }
+    function startViz() { if (!vizRaf && !reduce && audible) vizRaf = requestAnimationFrame(vizTick); }
+    function stopViz() { cancelAnimationFrame(vizRaf); vizRaf = 0; clearBars(cvC); clearBars(cvP); }
+
     // ---- initial state ----
     paintProgress(0, 0);
     renderNow();
     checkSavedFiles();
     if (isFile()) loadFileSong(current(), ++fileToken);     // have the file ready so Play responds instantly
 
-    // Warm up the YouTube player shortly after the page settles, so Play responds right away
-    // and loading it never competes with the open animation.
-    const saveData = navigator.connection && navigator.connection.saveData;
-    if (!saveData && current() && !isFile()) {
-      const warm = () => setTimeout(() => {
-        if ("requestIdleCallback" in window) requestIdleCallback(() => loadFrame(), { timeout: 4000 });
-        else loadFrame();
-      }, 800);
-      if (document.readyState === "complete") warm(); else window.addEventListener("load", warm, { once: true });
-    }
-
-    // visualizer: soft waves in the background, only while sound is really playing
-    const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const lv = bars.map(() => 0);
-    (function loop() {
-      if ((!audible || reduce) && lv.every(v => v < 0.004)) { requestAnimationFrame(loop); return; }
-      const t = performance.now() / 1000, open = island.classList.contains("open"), cap = open ? .8 : .95;
-      const beat = Math.pow((Math.sin(t * Math.PI * 4) + 1) / 2, 3) * .25;
-      bars.forEach((b, k) => {
-        const w = (Math.sin(t * 5 + k * .55) + .6 * Math.sin(t * 8.3 + k * 1.1) + .8 * Math.sin(t * 2.7 + k * .31)) / 2.4 * .5 + .5;
-        const target = audible && !reduce ? Math.min(1, .12 + w * .6 + beat) * cap : 0;
-        lv[k] += (target - lv[k]) * .2;
-        b.style.transform = "scaleY(" + (.03 + lv[k] * .97).toFixed(3) + ")";
-      });
-      requestAnimationFrame(loop);
-    })();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount);
