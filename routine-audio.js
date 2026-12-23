@@ -21,8 +21,8 @@
   //   apiKey: Simple option: a Google "YouTube Data API v3" key, restricted to your website.
   //           It is visible to anyone who views this file, so always restrict it in Google Cloud.
   // ---------------------------------------------------------------------------------------------
-  const YT_SEARCH = {
-    proxy: "",
+   const YT_SEARCH = {
+    proxy: "https://yt-search.unishbaskota.workers.dev",
     apiKey: ""
   };
 
