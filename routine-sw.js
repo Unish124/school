@@ -1,6 +1,6 @@
 // Bump this version number any time you edit routine.html / routine-audio.js / routine-manifest.json
 // so the service worker knows to refresh the cache.
-const CACHE_NAME = "routine-12c-v10";
+const CACHE_NAME = "routine-12c-v12";
 
 // Files that should always be re-checked against the network first
 // (the content that actually changes when you update the routine).
