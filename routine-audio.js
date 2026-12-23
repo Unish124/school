@@ -21,13 +21,13 @@
   //   apiKey: Simple option: a Google "YouTube Data API v3" key, restricted to your website.
   //           It is visible to anyone who views this file, so always restrict it in Google Cloud.
   // ---------------------------------------------------------------------------------------------
-   const YT_SEARCH = {
+  const YT_SEARCH = {
     proxy: "https://yt-search.unishbaskota.workers.dev",
     apiKey: ""
   };
 
   const CSS = `
-  #island{--w:min(92vw,372px);--ease:cubic-bezier(.2,.9,.25,1.03);position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  #island{--w:min(92vw,372px);--ease:cubic-bezier(.2,.9,.25,1.03);--ease-close:cubic-bezier(.45,0,.25,1);position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));
     width:0;height:0;z-index:55;color:#fff;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;
     font-family:-apple-system,"SF Pro Display",system-ui,sans-serif}
 
@@ -42,18 +42,18 @@
   /* closed: the small pill */
   #island .pill{left:-108px;bottom:0;width:216px;height:50px;border-radius:25px;cursor:pointer;transform-origin:50% 100%;
     animation:isRise .5s var(--ease) backwards;
-    transition:opacity .16s .06s,transform .24s .02s var(--ease),visibility 0s}
+    transition:opacity .22s .17s,transform .38s .1s var(--ease),visibility 0s}
   #island .pill:active{transform:scale(.96)}
   #island .pill:focus-visible{outline:3px solid #4ade80;outline-offset:3px}
   #island.open .pill{opacity:0;transform:scale(.7);visibility:hidden;pointer-events:none;
-    transition:opacity .1s,transform .2s var(--ease),visibility 0s .2s}
+    transition:opacity .18s,transform .34s var(--ease),visibility 0s .34s}
 
   /* open: the player card grows out of the pill */
   #island .card{left:calc(var(--w) / -2);bottom:0;width:var(--w);height:206px;border-radius:40px;transform-origin:50% 100%;
     opacity:0;transform:scale(.6);visibility:hidden;pointer-events:none;
-    transition:opacity .12s,transform .2s,visibility 0s .2s}
+    transition:transform .38s var(--ease-close),opacity .2s .18s linear,visibility 0s .38s}
   #island.open .card{opacity:1;transform:none;visibility:visible;pointer-events:auto;
-    transition:opacity .16s,transform .28s var(--ease),visibility 0s}
+    transition:transform .46s var(--ease),opacity .26s,visibility 0s}
 
   #island .art{position:absolute;overflow:hidden;background:linear-gradient(135deg,#34d399,#16a34a 60%,#0f766e);display:grid;place-items:center}
   #island .art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scale(1.35)}
@@ -114,11 +114,13 @@
     display:flex;flex-direction:column;transform-origin:50% 100%;
     max-height:min(440px,calc(100vh - 270px));max-height:min(440px,calc(100dvh - 270px));
     opacity:0;transform:translateY(14px) scale(.96);visibility:hidden;pointer-events:none;
-    transition:opacity .12s,transform .18s,visibility 0s .18s}
+    transition:opacity .18s,transform .28s var(--ease-close),visibility 0s .28s}
   #island.open.editing .sheet{opacity:1;transform:none;visibility:visible;pointer-events:auto;
-    transition:opacity .16s,transform .26s var(--ease),visibility 0s}
+    transition:opacity .24s .05s,transform .4s var(--ease),visibility 0s}
   #island .row{display:flex;gap:8px;flex:none}
-  #island #isInput{flex:1;min-width:0;height:40px;border:0;border-radius:12px;padding:0 12px;background:rgba(255,255,255,.12);
+  #island .field{position:relative;flex:1;min-width:0}
+  #island .field .mag{position:absolute;left:12px;top:50%;width:18px;height:18px;margin-top:-9px;color:#8e8e93;pointer-events:none}
+  #island #isInput{display:block;width:100%;height:40px;border:0;border-radius:12px;padding:0 12px 0 38px;background:rgba(255,255,255,.12);
     color:#fff;font:inherit;font-size:16px;-webkit-user-select:text;user-select:text}
   #island #isInput::placeholder{color:#8e8e93}
   #island #isInput:focus-visible{outline:2px solid #4ade80;outline-offset:1px}
@@ -128,6 +130,7 @@
   #island .save{height:40px;padding:0 16px;border-radius:12px;background:#22a566;color:#04210f;font-size:15px;font-weight:700}
   #island .msg{flex:none;margin-top:7px;font-size:12px;line-height:16px;color:#8e8e93}
   #island .msg.bad{color:#fbbf24}
+  #island .msg:empty{display:none}
   #island .list{flex:1 1 auto;min-height:0;margin-top:8px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
     display:flex;flex-direction:column;gap:6px;scrollbar-width:none}
   #island .list::-webkit-scrollbar{display:none}
@@ -144,9 +147,11 @@
   #island .rm{width:36px;height:36px;margin-right:4px;border-radius:50%;flex:none;color:#8e8e93}
   #island .rm svg{width:16px;height:16px}
   #island .none{margin:4px 2px;font-size:13px;color:#8e8e93}
-  #island .rhead{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 2px 2px;font-size:12px;color:#8e8e93}
-  #island .rhead span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  #island .rhead button{flex:none;font-size:12px;font-weight:600;color:#7ff0b4;padding:4px 2px}
+  #island .rhead{flex:none;margin-top:8px}
+  #island .rhead[hidden]{display:none}
+  #island .rhead button{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 16px 0 10px;border-radius:18px;
+    background:rgba(255,255,255,.16);color:#fff;font-size:14px;font-weight:600}
+  #island .rhead button svg{width:18px;height:18px}
   #island .act{width:36px;height:36px;margin-right:4px;border-radius:50%;flex:none;background:rgba(255,255,255,.1)}
   #island .act svg{width:17px;height:17px}
   #island .act[disabled]{opacity:.55;pointer-events:none;color:#7ff0b4}
@@ -214,11 +219,15 @@
 
   <div class="sheet" id="isSheet" role="dialog" aria-label="Add music">
     <div class="row">
-      <input id="isInput" type="text" inputmode="search" enterkeyhint="go" placeholder="Paste a YouTube link" aria-label="Search YouTube or paste a link" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="field">
+        <svg class="mag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+        <input id="isInput" type="text" inputmode="search" enterkeyhint="search" placeholder="Paste a YouTube link" aria-label="Search YouTube or paste a link" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </div>
       <button class="upload" id="isUpload" type="button" aria-label="Upload music from this device" title="Upload music from this device"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg></button>
       <button class="save" id="isSave" type="button">Add</button>
     </div>
     <div class="msg" id="isMsg" role="status"></div>
+    <div class="rhead" id="isRHead" hidden><button type="button" id="isBackBtn" aria-label="Back to my songs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>My songs</button></div>
     <div class="list" id="isItems" role="list"></div>
     <input id="isFile" type="file" multiple accept="audio/*,video/mp4,video/webm,video/quicktime,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.flac,.weba,.webm,.mp4,.m4v,.mov,.mkv,.3gp" tabindex="-1" aria-hidden="true">
   </div>
@@ -259,8 +268,7 @@
     const OLD_STORE = "routineIslandSong_v1";   // earlier single-song version
     const BG_KEY = "routineIslandBg_v1";
     const searchOn = !!(YT_SEARCH.proxy || YT_SEARCH.apiKey);
-    const HINT = (searchOn ? "Search YouTube or paste a link, or upload music from your device. Up to "
-                           : "Paste a YouTube link or upload music from your device. Up to ") + MAX_SONGS + " songs.";
+    const HINT = "";                      // no default help line: the message area only shows real messages
     const ID_RE = /^[\w-]{11}$/, FILE_RE = /^f_[a-z0-9]{6,40}$/;
     const AUDIO_EXT = /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|weba)$/i;
     const VIDEO_EXT = /\.(mp4|m4v|mov|webm|mkv|3gp)$/i;   // videos are played as audio only
@@ -779,6 +787,7 @@
 
     function renderList() {
       const top = listEl.scrollTop;
+      $("isRHead").hidden = true;
       listEl.textContent = "";
       if (!songs.length) {
         const p = document.createElement("p");
@@ -906,15 +915,7 @@
     function renderResults() {
       const top = listEl.scrollTop;
       listEl.textContent = "";
-      const head = document.createElement("div");
-      head.className = "rhead";
-      const label = document.createElement("span");
-      label.textContent = "Results for \u201C" + lastQuery + "\u201D";
-      const back = document.createElement("button");
-      back.type = "button"; back.textContent = "My songs";
-      back.onclick = () => { searchView = false; setMsg(); renderList(); };
-      head.append(label, back);
-      listEl.appendChild(head);
+      $("isRHead").hidden = false;
       if (searching || !results.length) {
         const p = document.createElement("p");
         p.className = "none";
@@ -956,6 +957,7 @@
       });
       listEl.scrollTop = top;
     }
+    $("isBackBtn").onclick = () => { searchView = false; setMsg(); renderList(); };
     function playResult(r) {
       let i = songs.findIndex(x => x.k === "yt" && x.id === r.id);
       if (i < 0) { if (!addSong(r.id, r.title)) return; i = songs.findIndex(x => x.k === "yt" && x.id === r.id); }
@@ -987,10 +989,10 @@
         if (c) setTimeout(() => { if (editing) c.scrollIntoView({ block: "nearest" }); }, 400);
         songs.filter(s => s.k === "yt" && !s.title).forEach(s => fillTitle(s.id));
         if (!songs.length) setTimeout(() => { if (editing) input.focus({ preventScroll: true }); }, 380);
-      } else { input.value = ""; searchView = false; syncSaveLabel(); }
+      } else { input.value = ""; searchView = false; $("isRHead").hidden = true; syncSaveLabel(); }
     }
     const saveBtn = $("isSave");
-    input.placeholder = searchOn ? "Search YouTube or paste a link" : "Paste a YouTube link";
+    input.placeholder = searchOn ? "Enter song name" : "Paste a YouTube link";
     function syncSaveLabel() {
       const t = input.value.trim();
       saveBtn.textContent = searchOn && t && !parseYouTube(t) ? "Search" : "Add";
