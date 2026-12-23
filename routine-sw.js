@@ -1,6 +1,6 @@
 // Bump this version number any time you edit routine.html / routine-audio.js / routine-manifest.json
 // so the service worker knows to refresh the cache.
-const CACHE_NAME = "routine-12c-v7";
+const CACHE_NAME = "routine-12c-v9";
 
 // Files that should always be re-checked against the network first
 // (the content that actually changes when you update the routine).
@@ -81,6 +81,10 @@ function isNetworkFirst(url) {
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   const isNavigation = req.mode === "navigate";
+
+  // Never cache calls to other websites' APIs (YouTube search, song titles). They must always be
+  // fresh, and a cached "daily limit reached" answer would otherwise stick around forever.
+  if (new URL(req.url).origin !== self.location.origin && req.destination === "") return;
 
   if (isNavigation || isNetworkFirst(req.url)) {
     event.respondWith(
