@@ -4,7 +4,7 @@ const CLASS_INFO = {
   section: "A",
   page: "12a-routine.html",    // this class's page
   effectiveFrom: "2 Bhadra, 2083",
-  homeUrl: "",                 // empty = no "Back" button
+  homeUrl: "https://college.unish.info.np/",   // where "Back" goes
 };
 
 const TIMES = [
