@@ -1,10 +1,11 @@
 // Bump this version number any time you edit any routine file
 // so the service worker knows to refresh the cache.
-const CACHE_NAME = "routine-v13";
+const CACHE_NAME = "routine-v15";
 
 // One entry per class. Add a new class here.
 const CLASS_FILES = [
   "/routine.html", "/routine-manifest.json", "/routine-12c.js",   // 12 C
+  "/12a-routine.html", "/12a-manifest.json", "/routine-12a.js",  // 12 A
 ];
 
 // Files that should always be re-checked against the network first
@@ -20,6 +21,8 @@ const NETWORK_FIRST_ASSETS = [
 const CACHE_FIRST_ASSETS = [
   "/routine-icon-192.png",
   "/routine-icon-512.png",
+  "/12a-icon-192.png",
+  "/12a-icon-512.png",
   "https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,600;8..60,700&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap"
 ];
 
