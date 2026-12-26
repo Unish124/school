@@ -13,7 +13,7 @@ document.body.insertAdjacentHTML("afterbegin", `
 <div class="wrap">
 
   <div class="top-bar">
-    <a class="back-btn" href="${C.homeUrl}" aria-label="Back to college home">
+    <a class="back-btn" href="${C.homeUrl}" style="${C.homeUrl ? "" : "visibility:hidden"}" aria-label="Back to college home">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
       Back
     </a>
@@ -31,7 +31,7 @@ document.body.insertAdjacentHTML("afterbegin", `
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg>
       </button>
       <div class="dropdown-menu" id="dropdownMenu">
-        <a class="menu-item" id="examRoutineLink" href="https://college.unish.info.np/exam-routine.html">
+        <a class="menu-item" id="examRoutineLink" href="https://college.unish.info.np/exam-routine.html?from=${ID}">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18"/><path d="M9 16l2 2 4-4"/></svg>
           <span class="menu-item-text">
             Exam routine
@@ -58,7 +58,7 @@ document.body.insertAdjacentHTML("afterbegin", `
 
   <header>
     <div class="header-actions">
-      <a class="header-exam-btn" href="https://college.unish.info.np/exam-routine.html" aria-label="See exam routine">
+      <a class="header-exam-btn" href="https://college.unish.info.np/exam-routine.html?from=${ID}" aria-label="See exam routine">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18"/><path d="M9 16l2 2 4-4"/></svg>
         Exam routine
       </a>
@@ -83,7 +83,7 @@ document.body.insertAdjacentHTML("afterbegin", `
     <button id="dayViewBtn" type="button" class="active-mode">Day-by-day</button>
     <button id="weekViewBtn" type="button">Full week</button>
     <button id="teacherViewBtn" type="button">Teacher report</button>
-    <a class="exam-toggle-link" href="https://college.unish.info.np/exam-routine.html">
+    <a class="exam-toggle-link" href="https://college.unish.info.np/exam-routine.html?from=${ID}">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18"/><path d="M9 16l2 2 4-4"/></svg>
       Exam routine
     </a>
@@ -169,7 +169,7 @@ document.body.insertAdjacentHTML("afterbegin", `
     <p>The Class ${C.grade} Science exam routine is now available.</p>
     <p>Exams begin on <b>2083 Poush 21</b> (Tue, 5 Jan 2027), from <b>6:30 to 9:30 AM</b>.</p>
     <div class="xr-actions">
-      <a class="xr-primary" id="xrView" href="https://college.unish.info.np/exam-routine.html">View routine</a>
+      <a class="xr-primary" id="xrView" href="https://college.unish.info.np/exam-routine.html?from=${ID}">View routine</a>
       <button class="xr-secondary" id="xrClose" type="button">Close</button>
     </div>
   </div>
@@ -452,6 +452,9 @@ weekViewBtn.addEventListener("click", () => setMode("week"));
 teacherViewBtn.addEventListener("click", () => setMode("teacher"));
 
 setMode("day");
+
+// Remember this section, so the home page can open it directly next time
+try { localStorage.setItem("routineClass", ID); } catch (e) {}
 
 // ---------- HAMBURGER MENU ----------
 const hamburgerBtn = document.getElementById("hamburgerBtn");
