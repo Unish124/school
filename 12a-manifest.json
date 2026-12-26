@@ -1,0 +1,25 @@
+{
+  "name": "Class 12 'A' Routine - Devi Secondary School",
+  "short_name": "12A Routine",
+  "description": "Weekly class routine for Class 12 'A', Devi Secondary School, Birtamod-5, Jhapa",
+  "start_url": "/12a-routine.html",
+  "scope": "/12a-routine.html",
+  "display": "standalone",
+  "background_color": "#FAF6EC",
+  "theme_color": "#2F6F4E",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/12a-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/12a-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
