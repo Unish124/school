@@ -339,7 +339,7 @@
 <div class="wrap">
 
   <div class="top-bar">
-    <a class="back-btn" href="https://college.unish.info.np/routine.html" aria-label="Back to class routine">
+    <a class="back-btn" id="backBtn" href="https://college.unish.info.np/routine.html" aria-label="Back to class routine">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
       Back
     </a>
@@ -372,6 +372,13 @@
 </div>
 
 <script>
+  // 12 A students go back to their own routine
+  let section = new URLSearchParams(location.search).get("from");
+  if (!section) { try { section = localStorage.getItem("routineClass"); } catch (e) {} }
+  if (section === "12a") {
+    document.getElementById("backBtn").href = "https://college.unish.info.np/12a-routine.html";
+  }
+
   // bsDate: shown in Devanagari. adDate: used for countdown math.
   // Every paper runs 6:30 AM to 9:30 AM (Nepal time, UTC+05:45).
   const START = "06:30", END = "09:30", TZ = "+05:45";
