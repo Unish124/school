@@ -1,12 +1,18 @@
-// Bump this version number any time you edit routine.html / routine-audio.js / routine-manifest.json
+// Bump this version number any time you edit any routine file
 // so the service worker knows to refresh the cache.
-const CACHE_NAME = "routine-12c-v12";
+const CACHE_NAME = "routine-v13";
+
+// One entry per class. Add a new class here.
+const CLASS_FILES = [
+  "/routine.html", "/routine-manifest.json", "/routine-12c.js",   // 12 C
+];
 
 // Files that should always be re-checked against the network first
 // (the content that actually changes when you update the routine).
 const NETWORK_FIRST_ASSETS = [
-  "/routine.html",
-  "/routine-manifest.json",
+  ...CLASS_FILES,
+  "/routine.css",
+  "/routine-core.js",
   "/routine-audio.js",
 ];
 
@@ -75,9 +81,8 @@ function isNetworkFirst(url) {
 //       These don't change, so serving from cache first is fine and
 //       faster, with network as a fallback.
 //
-// NOTE: because this service worker is registered with scope "/routine.html",
-// it will only ever intercept requests for that page — index.html, notes.html,
-// and books.html are completely untouched.
+// Each class page registers this worker for its own page only,
+// so other pages on the site are untouched.
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   const isNavigation = req.mode === "navigate";
@@ -96,7 +101,8 @@ self.addEventListener("fetch", (event) => {
           });
           return response;
         })
-        .catch(() => caches.match(req).then((cached) => cached || caches.match("/routine.html")))
+        // Offline: ignore "?refresh=..." so each class gets its own saved page
+        .catch(() => caches.match(req, { ignoreSearch: true }))
     );
     return;
   }
