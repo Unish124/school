@@ -84,6 +84,17 @@
   .card-desc{ font-size:12.5px; color:var(--text-dim); line-height:1.55; flex:1; }
   .card-link{ font-size:12.5px; font-weight:600; color:var(--accent); }
 
+  /* section choice */
+  .my-section{ font-size:13px; color:var(--text-dim); margin:-28px 0 44px; }
+  .my-section button{ background:none; border:0; color:var(--accent); font:inherit; font-weight:600; cursor:pointer; padding:6px; }
+  .chooser{ position:fixed; inset:0; background:rgba(0,0,0,.6); display:flex; align-items:center; justify-content:center; padding:20px; }
+  .chooser[hidden], .my-section[hidden]{ display:none; }
+  .chooser-box{ width:100%; max-width:320px; background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:20px; display:flex; flex-direction:column; gap:10px; }
+  .chooser-box h2{ font-size:16px; }
+  .chooser-box a, .chooser-box button{ display:block; text-align:center; padding:13px; border-radius:10px; font:inherit; font-weight:600; text-decoration:none; cursor:pointer; }
+  .chooser-box a{ background:var(--accent-dim); border:1px solid var(--accent); color:var(--text); }
+  .chooser-box button{ background:none; border:0; color:var(--text-dim); }
+
   @media (max-width:640px){
     .cards{ grid-template-columns:1fr; }
   }
@@ -106,7 +117,7 @@
   </div>
 
   <div class="cards">
-    <a class="card" href="routine.html">
+    <a class="card" href="routine.html" id="routineCard">
       <div class="card-icon">🗓️</div>
       <div class="card-title">Routine</div>
       <div class="card-desc">Daily class schedule — periods, subjects, and teachers.</div>
@@ -132,7 +143,17 @@
     </a>
   </div>
 
+  <p class="my-section" id="mySection" hidden>Routine opens <b id="mySectionName"></b>. <button type="button" id="changeSection">Change</button></p>
 
+</div>
+
+<div class="chooser" id="chooser" role="dialog" aria-modal="true" aria-labelledby="chooserTitle" hidden>
+  <div class="chooser-box">
+    <h2 id="chooserTitle">Choose your section</h2>
+    <a href="12a-routine.html" data-class="12a">12 A routine</a>
+    <a href="routine.html" data-class="12c">12 C routine</a>
+    <button type="button" id="chooserClose">Cancel</button>
+  </div>
 </div>
 
 <script>
@@ -145,6 +166,31 @@
     btn.setAttribute('aria-checked', t === 'light' ? 'true' : 'false');
   }
   applyTheme(theme);
+
+  // Routine card: open the saved section, or ask which one
+  const PAGES = { '12a': '12a-routine.html', '12c': 'routine.html' };
+  const card = document.getElementById('routineCard');
+  const chooser = document.getElementById('chooser');
+  function saved(){
+    try { const s = localStorage.getItem('routineClass'); return PAGES[s] ? s : null; } catch (e) { return null; }
+  }
+  function refresh(){
+    const s = saved();
+    card.href = s ? PAGES[s] : 'routine.html';
+    document.getElementById('mySection').hidden = !s;
+    if (s) document.getElementById('mySectionName').textContent = s === '12a' ? '12 A' : '12 C';
+    chooser.hidden = true;
+  }
+  card.addEventListener('click', e => { if (!saved()) { e.preventDefault(); chooser.hidden = false; } });
+  document.getElementById('changeSection').addEventListener('click', () => { chooser.hidden = false; });
+  document.getElementById('chooserClose').addEventListener('click', () => { chooser.hidden = true; });
+  chooser.addEventListener('click', e => {
+    if (e.target === chooser) chooser.hidden = true;
+    const c = e.target.dataset.class;
+    if (c) { try { localStorage.setItem('routineClass', c); } catch (x) {} }
+  });
+  window.addEventListener('pageshow', refresh);   // also runs when coming back with the phone's back button
+
   btn.addEventListener('click', () => applyTheme(theme === 'dark' ? 'light' : 'dark'));
 </script>
 </body>
